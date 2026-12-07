@@ -1,0 +1,26 @@
+# 密钥与本地数据，永不提交
+.env
+.streamlit/secrets.toml
+
+# 规范 PDF 有版权，不放仓库
+docs/*.pdf
+!docs/.gitkeep
+
+# 生成的索引
+data/index/
+data/*.npy
+data/*.json
+
+# 评测明细
+eval/result.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 系统
+.DS_Store
+Thumbs.db
