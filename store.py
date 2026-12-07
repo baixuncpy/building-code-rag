@@ -13,6 +13,7 @@ store.py —— 索引构建 + 混合检索
 import json
 import os
 import re
+import time
 
 import numpy as np
 from rank_bm25 import BM25Okapi
@@ -48,6 +49,23 @@ def _rrf(rank_lists: list, k: int = 60) -> list:
     return sorted(scores.items(), key=lambda item: -item[1])
 
 
+def _docs_signature(docs_dir: str = None) -> dict:
+    """docs/ 下每个 PDF 的「文件名 → 字节数」。
+
+    索引里存一份，启动时比对：文档换过了就重建，否则会拿旧条文回答新文件的问题。
+    """
+    docs_dir = docs_dir or cfg.DOCS_DIR
+    sig = {}
+    if os.path.isdir(docs_dir):
+        for name in sorted(os.listdir(docs_dir)):
+            if name.lower().endswith(".pdf"):
+                try:
+                    sig[name] = os.path.getsize(os.path.join(docs_dir, name))
+                except OSError:
+                    continue
+    return sig
+
+
 class Corpus:
     """一条索引：chunks 原文 + 向量矩阵 + BM25 统计量。"""
 
@@ -70,13 +88,29 @@ class Corpus:
             np.save(os.path.join(directory, "vectors.npy"), self.vectors)
         with open(os.path.join(directory, "chunks.json"), "w", encoding="utf-8") as f:
             json.dump(self.chunks, f, ensure_ascii=False, indent=1)
+        manifest = {
+            "docs": _docs_signature(),
+            "chunks": len(self.chunks),
+            "embed_model": cfg.EMBED_MODEL if self.vectors is not None else None,
+            "saved_at": int(time.time()),
+        }
+        with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, ensure_ascii=False, indent=1)
 
     @classmethod
     def load(cls, directory: str = None):
         directory = directory or cfg.INDEX_DIR
         vpath = os.path.join(directory, "vectors.npy")
         cpath = os.path.join(directory, "chunks.json")
-        if not os.path.exists(cpath):
+        mpath = os.path.join(directory, "manifest.json")
+        if not os.path.exists(cpath) or not os.path.exists(mpath):
+            return None
+        with open(mpath, encoding="utf-8") as f:
+            manifest = json.load(f)
+        # 文档换过 / 换了向量模型 → 旧索引不能再用
+        if manifest.get("docs") != _docs_signature():
+            return None
+        if cfg.EMBED_ENABLED and manifest.get("embed_model") not in (None, cfg.EMBED_MODEL):
             return None
         with open(cpath, encoding="utf-8") as f:
             chunks = json.load(f)
