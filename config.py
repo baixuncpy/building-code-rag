@@ -12,6 +12,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _bridge_streamlit_secrets() -> None:
+    """部署到 Streamlit Community Cloud 时，密钥填在它的 Secrets 面板里，
+    不会自动变成环境变量，这里把它们搬进来（本地没有 secrets 就静默跳过）。"""
+    try:
+        import streamlit as st  # 只有跑在 Streamlit 里才有
+        for key, value in st.secrets.items():
+            os.environ.setdefault(key, str(value))
+    except Exception:
+        pass
+
+
+_bridge_streamlit_secrets()
+
+
 def _get(key: str, default: str = "") -> str:
     value = os.getenv(key)
     if value is None or not value.strip():

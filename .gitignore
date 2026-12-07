@@ -5,6 +5,8 @@
 # 规范 PDF 有版权，不放仓库
 docs/*.pdf
 !docs/.gitkeep
+# 唯一的例外：自己生成的演示用示例条文，无版权问题
+!docs/示例条文摘录.pdf
 
 # 生成的索引
 data/index/

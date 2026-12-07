@@ -5,6 +5,8 @@ app.py —— Streamlit 网页界面
 部署：      推到 GitHub 后，在 Streamlit Community Cloud / 魔搭创空间里指向 app.py
 """
 
+import os
+
 import streamlit as st
 
 import config as cfg
@@ -29,8 +31,17 @@ with st.sidebar:
 
     corpus = get_corpus()
     if corpus is None:
-        st.error("还没有索引。请把 PDF 放进 docs/，然后运行 `python ingest.py`。")
-    else:
+        has_pdf = os.path.isdir(cfg.DOCS_DIR) and any(
+            f.lower().endswith(".pdf") for f in os.listdir(cfg.DOCS_DIR))
+        if has_pdf:
+            # 线上第一次打开时自动建索引：访客不用先跑命令行
+            with st.spinner("首次启动，正在为 docs/ 下的文件建立索引……"):
+                ok, msg = build_from_docs()
+            (st.success if ok else st.error)(msg)
+            corpus = reload_corpus() if ok else None
+        else:
+            st.error("还没有索引。请把 PDF 放进 docs/，然后运行 `python ingest.py`。")
+    if corpus is not None:
         info = corpus.stats()
         st.success(f"知识库：{info['docs']} 份规范 / {info['chunks']} 个条目")
 

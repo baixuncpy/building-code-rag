@@ -121,15 +121,21 @@ python eval.py
 
 推荐 **Streamlit Community Cloud**（免费、连 GitHub 一键部署）：
 
-1. 把仓库推到 GitHub（`.env` 已被忽略，不用担心泄密）
-2. 打开 <https://share.streamlit.io>，选这个仓库，主文件填 `app.py`
-3. 在 **Settings → Secrets** 里粘贴 `.env` 的内容
-4. 部署完成，拿到一个 `https://xxx.streamlit.app` 的公网链接
+1. 打开 <https://share.streamlit.io>，用 GitHub 账号登录，点 **Create app**，选 `building-code-rag` 仓库
+2. 主文件填 `app.py`，点 **Advanced settings → Secrets**，把 `.env` 的内容粘贴进去（TOML 格式，一行一个 `KEY = "value"`）
+3. 点 Deploy，等两分钟，拿到一个 `https://xxx.streamlit.app` 的公网链接
 
-**注意**：免费实例没有持久磁盘，`docs/` 和 `data/` 重启会丢。
-两种解法：
-- 把索引文件（`data/index/`）也提交进仓库（几百 KB 到几 MB，可接受）
-- 或者把 PDF 和索引放到对象存储，启动时下载
+**这个仓库里已经带了一份示例条文 PDF**（`docs/示例条文摘录.pdf`），所以第一次打开会自动建索引、马上就能提问，
+不需要先跑命令行。（`config.py` 会把 Secrets 搬进环境变量，所以线上和本地读的是同一套配置。）
+
+**三个要提前知道的坑：**
+
+- 示例条文是**演示用文字，不是现行规范原文**，上线前请换成真规范：删掉那个文件、把你的 PDF 放进 `docs/`，
+  再在 `.gitignore` 的 `!docs/示例条文摘录.pdf` 下面加一行 `!docs/你的文件.pdf`（`.gitignore` 默认禁止提交 PDF，因为规范有版权）。
+- 免费实例没有持久磁盘：休眠后重启会**重新建一次索引**，几十条条文只花几分钱的 embedding 额度。
+- 密钥不要写进代码或提交进仓库，只放 Secrets 面板。
+
+**如果 Streamlit 被墙**，备选是魔搭创空间（ModelScope）或 HuggingFace Spaces，代码不用改，只是 Secrets 换成本地环境变量。
 
 ---
 
