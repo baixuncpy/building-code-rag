@@ -135,6 +135,11 @@ python eval.py
 - 免费实例没有持久磁盘：休眠后重启会**重新建一次索引**，几十条条文只花几分钱的 embedding 额度。
 - 密钥不要写进代码或提交进仓库，只放 Secrets 面板。
 
+**只有一个 Key 也能跑**：如果在 Secrets 里写 `EMBED_ENABLED = "false"`，检索会退化成纯 BM25（关键词匹配）——
+问答照常、不需要第二个 Key，只是召回差一点（演示够用）。补上向量 Key 后把它改回 `"true"`，
+删掉 `data/index/` 再重启，应用会自动重建混合索引。（DeepSeek 这类对话接口**没有** `/v1/embeddings`，
+所以向量 Key 只能另配，硅基流动的免费额度就够。）
+
 **如果 Streamlit 被墙**，备选是魔搭创空间（ModelScope）或 HuggingFace Spaces，代码不用改，只是 Secrets 换成本地环境变量。
 
 ---

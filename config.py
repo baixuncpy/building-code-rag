@@ -52,6 +52,10 @@ EMBED_BASE_URL = _get("EMBED_BASE_URL", "https://api.siliconflow.cn/v1")
 EMBED_API_KEY = _get("EMBED_API_KEY") or LLM_API_KEY
 EMBED_MODEL = _get("EMBED_MODEL", "BAAI/bge-m3")
 
+# 没有向量 Key 时把这里设成 false：检索退化为纯 BM25，仍然能问答，只是召回差一点。
+# 适用情况：手上只有对话模型的 Key（比如 DeepSeek，它没有 /v1/embeddings 接口）。
+EMBED_ENABLED = _get("EMBED_ENABLED", "true").lower() in ("1", "true", "yes", "on")
+
 # ---------------------------------------------------------------------------
 # 重排模型：可选，不配也能跑（只是效果差一点）
 # ---------------------------------------------------------------------------

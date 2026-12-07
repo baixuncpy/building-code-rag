@@ -18,7 +18,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 import config as cfg
-from embed_api import embed_texts, rerank
+from embed_api import embed_texts, rerank, APIError
 
 _CACHE = None
 
@@ -51,18 +51,23 @@ def _rrf(rank_lists: list, k: int = 60) -> list:
 class Corpus:
     """一条索引：chunks 原文 + 向量矩阵 + BM25 统计量。"""
 
-    def __init__(self, chunks: list, vectors):
+    def __init__(self, chunks: list, vectors=None):
         self.chunks = chunks
-        self.vectors = np.asarray(vectors, dtype="float32")
-        norm = np.linalg.norm(self.vectors, axis=1, keepdims=True) + 1e-9
-        self.vectors = self.vectors / norm
+        if vectors is None or not cfg.EMBED_ENABLED:
+            # 没有向量也能检索：退化成纯 BM25（关键词匹配）
+            self.vectors = None
+        else:
+            vec = np.asarray(vectors, dtype="float32")
+            norm = np.linalg.norm(vec, axis=1, keepdims=True) + 1e-9
+            self.vectors = vec / norm
         self.bm25 = BM25Okapi([tokenize(c["text"]) for c in chunks])
 
     # ---------------- 保存 / 读取 ----------------
     def save(self, directory: str = None):
         directory = directory or cfg.INDEX_DIR
         os.makedirs(directory, exist_ok=True)
-        np.save(os.path.join(directory, "vectors.npy"), self.vectors)
+        if self.vectors is not None:
+            np.save(os.path.join(directory, "vectors.npy"), self.vectors)
         with open(os.path.join(directory, "chunks.json"), "w", encoding="utf-8") as f:
             json.dump(self.chunks, f, ensure_ascii=False, indent=1)
 
@@ -71,32 +76,45 @@ class Corpus:
         directory = directory or cfg.INDEX_DIR
         vpath = os.path.join(directory, "vectors.npy")
         cpath = os.path.join(directory, "chunks.json")
-        if not (os.path.exists(vpath) and os.path.exists(cpath)):
+        if not os.path.exists(cpath):
             return None
         with open(cpath, encoding="utf-8") as f:
             chunks = json.load(f)
-        return cls(chunks, np.load(vpath))
+        vectors = np.load(vpath) if os.path.exists(vpath) else None
+        if vectors is None and cfg.EMBED_ENABLED:
+            return None  # 旧索引是纯 BM25 建的，配置已要求向量 → 让上层重建
+        return cls(chunks, vectors)
 
     # ---------------- 检索 ----------------
     def search(self, query: str, top_k: int = None) -> list:
         top_k = top_k or cfg.TOP_K_FINAL
 
-        qvec = np.asarray(embed_texts([query])[0], dtype="float32")
-        qvec = qvec / (np.linalg.norm(qvec) + 1e-9)
-        dense_scores = self.vectors @ qvec
-        dense_rank = np.argsort(-dense_scores)[: cfg.TOP_K_DENSE]
+        dense_scores, dense_rank = None, []
+        if self.vectors is not None:
+            try:
+                qvec = np.asarray(embed_texts([query])[0], dtype="float32")
+                qvec = qvec / (np.linalg.norm(qvec) + 1e-9)
+                dense_scores = self.vectors @ qvec
+                dense_rank = np.argsort(-dense_scores)[: cfg.TOP_K_DENSE]
+            except APIError:
+                # 向量接口挂了不该让整个问答失败，退回纯 BM25
+                dense_scores, dense_rank = None, []
 
         bm25_scores = self.bm25.get_scores(tokenize(query))
         sparse_rank = np.argsort(-bm25_scores)[: cfg.TOP_K_SPARSE]
 
-        fused = _rrf([dense_rank.tolist(), sparse_rank.tolist()], cfg.RRF_K)
+        rank_lists = [r for r in (dense_rank.tolist() if len(dense_rank) else [], sparse_rank.tolist()) if r]
+        fused = _rrf(rank_lists, cfg.RRF_K)
         pool = fused[: max(top_k * 4, 20)]
         pool_idx = [int(i) for i, _ in pool]
         pool_rrf = [float(s) for _, s in pool]
 
         if cfg.RERANK_ENABLED and len(pool_idx) > top_k:
             docs = [self.chunks[i]["text"] for i in pool_idx]
-            picked = [(pool_idx[local], score) for local, score in rerank(query, docs, top_k)]
+            try:
+                picked = [(pool_idx[local], score) for local, score in rerank(query, docs, top_k)]
+            except APIError:
+                picked = list(zip(pool_idx, pool_rrf))[:top_k]
         else:
             picked = list(zip(pool_idx, pool_rrf))[:top_k]
 
@@ -105,14 +123,19 @@ class Corpus:
             hits.append({
                 "chunk": self.chunks[idx],
                 "score": float(score),
-                "dense": float(dense_scores[idx]),
+                "dense": float(dense_scores[idx]) if dense_scores is not None else 0.0,
                 "bm25": float(bm25_scores[idx]),
             })
         return hits
 
     def stats(self) -> dict:
         docs = {c["doc"] for c in self.chunks}
-        return {"docs": len(docs), "chunks": len(self.chunks), "dim": int(self.vectors.shape[1])}
+        return {
+            "docs": len(docs),
+            "chunks": len(self.chunks),
+            "dim": int(self.vectors.shape[1]) if self.vectors is not None else 0,
+            "mode": "混合检索" if self.vectors is not None else "BM25 关键词检索",
+        }
 
 
 def get_corpus():
@@ -153,7 +176,12 @@ def build_from_docs(docs_dir: str = None) -> tuple:
     if not all_chunks:
         return False, "没有解析出任何内容，检查 PDF 是否为扫描件（扫描件需要 OCR）"
 
-    vectors = embed_texts([c["text"] for c in all_chunks])
+    vectors = None
+    if cfg.EMBED_ENABLED:
+        try:
+            vectors = embed_texts([c["text"] for c in all_chunks])
+        except APIError as exc:
+            return False, f"向量化失败（检查 EMBED_API_KEY / EMBED_BASE_URL，或把 EMBED_ENABLED 设为 false）：{exc}"
     corpus = Corpus(all_chunks, vectors)
     corpus.save()
 
@@ -161,6 +189,8 @@ def build_from_docs(docs_dir: str = None) -> tuple:
     _CACHE = corpus
 
     msg = f"索引完成：{len(pdfs)} 份文件、{len(all_chunks)} 个条目"
+    if vectors is None:
+        msg += "（纯 BM25 检索）"
     if failed:
         msg += f"；{len(failed)} 份失败：" + "；".join(failed)
     return True, msg
