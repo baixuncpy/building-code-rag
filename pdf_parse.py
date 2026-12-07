@@ -19,14 +19,23 @@ import pdfplumber
 _CLAUSE_RE = re.compile(r"^\s*(?:第\s*)?(\d{1,2}(?:\.\d{1,3}){1,3})\s*[条、.．:：]?\s*")
 # 章标题：第3章 基本规定
 _CHAPTER_RE = re.compile(r"^\s*第\s*([一二三四五六七八九十百零〇\d]{1,6})\s*章\s*(.*)$")
-# 规范编号：GB 50011-2010 / JGJ/T 3-2010
-_DOCNO_RE = re.compile(r"(?:GB|JGJ|CJJ|DBJ|CECS)\s*/?\s*T?\s*\d+[\d.\-—]*")
+# 规范编号：GB 50011-2010 / JGJ/T 3-2010 / DB41/T 2362-2022
+_DOCNO_RE = re.compile(r"(?:GB|JGJ|CJJ|DBJ|DB\d{2}|CECS)\s*/?\s*T?\s*\d+[\d.\-—]*")
+# 水印常见的网址行，比如「消防规范网 gf.1190119.com」
+_URL_RE = re.compile(r"(?:https?://|www\.)|[\w\-]+\.(?:com|cn|net|org)\b")
 
 
 def _clean_line(line: str) -> str:
     line = line.replace("\u3000", " ")
     line = re.sub(r"[ \t]+", " ", line)
-    return line.strip()
+    line = line.strip()
+    # 扫描件/加水印的 PDF 会混进单字噪声（竖排水印的每个字各占一行），
+    # 以及「xx规范网 gf.xxxx.com」这类水印行，留着会污染检索。
+    if len(line) <= 1:
+        return ""
+    if len(line) <= 40 and _URL_RE.search(line):
+        return ""
+    return line
 
 
 def _table_to_md(table) -> str:
@@ -78,7 +87,10 @@ def parse_pdf(path: str, max_chars: int = 500, min_chars: int = 60) -> list:
     doc = os.path.basename(path)
     chunks = []
     state = {"chapter": "", "clause": "", "page": 0, "lines": []}
-    docno = ""
+    # 文件名里通常就带标准号，比正文里第一个匹配到的更可靠
+    #（前言里常引用 GB/T 1.1 这类起草规则，容易误认）
+    m = _DOCNO_RE.search(doc)
+    docno = m.group(0) if m else ""
 
     def flush():
         if not state["lines"]:
@@ -165,7 +177,15 @@ def parse_pdf(path: str, max_chars: int = 500, min_chars: int = 60) -> list:
             merged[-1]["text"] += "\n" + c["text"]
         else:
             merged.append(c)
-    return merged
+    return [c for c in merged if c["kind"] != "clause" or _meaningful(c["text"])]
+
+
+def _meaningful(text: str) -> bool:
+    """过滤掉「3.2.7、3.2.9、…」这类纯条号罗列（规范开头「废止下列强制性条文」清单）。"""
+    if not text:
+        return False
+    cn = len(re.findall(r"[\u4e00-\u9fff]", text))
+    return cn / len(text) >= 0.35
 
 
 if __name__ == "__main__":

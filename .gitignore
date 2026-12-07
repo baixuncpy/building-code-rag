@@ -2,11 +2,13 @@
 .env
 .streamlit/secrets.toml
 
-# 规范 PDF 有版权，不放仓库
+# 规范 PDF 多数有版权，默认不进仓库
 docs/*.pdf
 !docs/.gitkeep
-# 唯一的例外：自己生成的演示用示例条文，无版权问题
-!docs/示例条文摘录.pdf
+# 例外：官方公开渠道发布、可用于学习演示的三份文本
+!docs/GB55037-2022_建筑防火通用规范.pdf
+!docs/GB55036-2022_消防设施通用规范.pdf
+!docs/DB41T2362-2022_电动自行车停放充电场所管理规范.pdf
 
 # 生成的索引
 data/index/
