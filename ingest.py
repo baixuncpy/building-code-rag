@@ -14,6 +14,12 @@ from store import build_from_docs
 
 
 def main():
+    # Windows 控制台默认是 GBK，打印 ✅/❌ 会抛 UnicodeEncodeError（索引其实建好了，看起来却像失败）
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+
     parser = argparse.ArgumentParser(description="把 docs/ 下的 PDF 建成检索索引")
     parser.add_argument("--docs", default=cfg.DOCS_DIR, help="PDF 所在目录，默认 ./docs")
     args = parser.parse_args()
