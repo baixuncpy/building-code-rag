@@ -46,13 +46,13 @@ def normalize(clause: str) -> str:
     return clause.strip()
 
 
-def hit_at_k(corpus: Corpus, rows: list, top_k: int) -> tuple:
+def hit_at_k(corpus: Corpus, rows: list, top_k: int, **search_kw) -> tuple:
     ok = 0
     details = []
     for row in rows:
         question = row["question"]
         expect = normalize(row.get("expect_clause", ""))
-        hits = corpus.search(question, top_k=top_k)
+        hits = corpus.search(question, top_k=top_k, **search_kw)
         got = [normalize(h["chunk"].get("clause", "")) for h in hits]
         hit = bool(expect) and any(g == expect for g in got)
         ok += 1 if hit else 0
@@ -70,6 +70,8 @@ def main():
     parser.add_argument("--file", default=os.path.join("eval", "questions.jsonl"))
     parser.add_argument("--top-k", type=int, default=cfg.TOP_K_FINAL)
     parser.add_argument("--out", default=os.path.join("eval", "result.csv"))
+    parser.add_argument("--compare", action="store_true",
+                        help="同时测三档：纯 BM25 / 混合检索 / 混合+重排")
     args = parser.parse_args()
 
     if not os.path.exists(args.file):
@@ -87,6 +89,24 @@ def main():
         return 1
 
     print(f"题目数：{len(rows)}　top_k：{args.top_k}　模型：{cfg.EMBED_MODEL}")
+
+    if args.compare:
+        stages = [
+            ("纯 BM25（关键词）", {"use_dense": False, "use_rerank": False}),
+            ("混合检索（向量+BM25 RRF）", {"use_dense": True, "use_rerank": False}),
+            ("混合 + 重排（默认）", {"use_dense": True, "use_rerank": True}),
+        ]
+        print("\n%-28s %s" % ("配置", "条款级命中率"))
+        print("-" * 52)
+        for name, kw in stages:
+            rate, details = hit_at_k(corpus, rows, args.top_k, **kw)
+            print("%-28s %.1f%%（%d/%d）" % (
+                name, rate * 100, sum(d["hit"] for d in details), len(details)))
+            bad = [d for d in details if not d["hit"]]
+            for d in bad[:5]:
+                print(f"   ✗ {d['question'][:34]}　期望 {d['expect']}，实际 {d['got']}")
+        return 0
+
     rate, details = hit_at_k(corpus, rows, args.top_k)
     print(f"条款级命中率：{rate * 100:.1f}%（{sum(d['hit'] for d in details)}/{len(details)}）")
 

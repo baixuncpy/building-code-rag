@@ -120,11 +120,12 @@ class Corpus:
         return cls(chunks, vectors)
 
     # ---------------- 检索 ----------------
-    def search(self, query: str, top_k: int = None) -> list:
+    def search(self, query: str, top_k: int = None, use_dense: bool = True,
+               use_rerank: bool = True) -> list:
         top_k = top_k or cfg.TOP_K_FINAL
 
         dense_scores, dense_rank = None, []
-        if self.vectors is not None:
+        if self.vectors is not None and use_dense:
             try:
                 qvec = np.asarray(embed_texts([query])[0], dtype="float32")
                 qvec = qvec / (np.linalg.norm(qvec) + 1e-9)
@@ -143,7 +144,7 @@ class Corpus:
         pool_idx = [int(i) for i, _ in pool]
         pool_rrf = [float(s) for _, s in pool]
 
-        if cfg.RERANK_ENABLED and len(pool_idx) > top_k:
+        if use_rerank and cfg.RERANK_ENABLED and len(pool_idx) > top_k:
             docs = [self.chunks[i]["text"] for i in pool_idx]
             try:
                 picked = [(pool_idx[local], score) for local, score in rerank(query, docs, top_k)]
