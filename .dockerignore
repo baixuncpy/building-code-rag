@@ -1,0 +1,8 @@
+﻿# 镜像里不需要这些：密钥、本地索引、缓存、评测产物
+.env
+data/index/
+__pycache__/
+*.pyc
+.git/
+out/
+eval/result.csv

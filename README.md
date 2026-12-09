@@ -97,6 +97,50 @@ streamlit run app.py
 
 ---
 
+## HTTP 接口（FastAPI + Docker）
+
+Streamlit 那套是给人用的界面；要接进小程序、内部系统或别的 Agent，用这一层：
+
+```bash
+uvicorn api:app --host 0.0.0.0 --port 8000
+# 交互式文档：http://127.0.0.1:8000/docs
+```
+
+| 接口 | 用途 |
+|---|---|
+| `GET /healthz` | 存活探针（Docker / 负载均衡用） |
+| `GET /stats` | 索引规模、检索模式、模型名 |
+| `POST /ask` | `{"question": "...", "top_k": 6}` → 回答 + 引用条款 + latency_ms |
+| `POST /ask/stream` | 同上，SSE 逐字返回：先推引用、再推正文 |
+
+Docker：
+
+```bash
+docker build -t code-rag .
+docker run -p 8000:8000 --env-file .env code-rag
+```
+
+### 压测（本机实测数字）
+
+```bash
+python scripts/loadtest.py --n 20 --concurrency 10           # 完整回答延迟
+python scripts/loadtest.py --n 10 --concurrency 10 --stream # 首字延迟 TTFT
+```
+
+环境：DeepSeek `deepseek-chat` + 硅基流动 `bge-m3` / `bge-reranker-v2-m3`，517 条索引。
+
+| 场景 | 结果 |
+|---|---|
+| 10 并发 × 20 次 | 20/20 成功，**P50 4.55s，P95 5.30s**，吞吐 ≈ 2.0 请求/秒 |
+| 10 并发首字 | 10/10 成功，P95 **5.53s** |
+| 单请求首字 | 3.0s |
+| 其中检索段 | **≈1.7s**（query 向量化约 1.1s + 20 条重排约 0.6s） |
+
+**瓶颈在生成，不在检索。** 要提速优先换更快的对话模型或压 `max_tokens`；
+去优化检索那 1.7s 收益很小——这也是压测的意义：先量，再改。
+
+---
+
 ## 评测
 
 `eval.py` 是简历上那个百分比数字的唯一合法出处。
